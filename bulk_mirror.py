@@ -174,7 +174,6 @@ def main():
     
     args = parser.parse_args()
     
-    # 1. Get GitHub User
     log("Authenticating with GitHub...")
     github_user = get_github_user(args.github_token)
     if not github_user:
@@ -182,7 +181,6 @@ def main():
         sys.exit(1)
     log(f"Authenticated as GitHub user: {github_user}")
 
-    # 2. Get Gitea User
     log("Authenticating with Gitea...")
     gl_base = args.gitea_url.rstrip("/")
     gitea_user = get_gitea_user(gl_base, args.gitea_token)
@@ -191,7 +189,6 @@ def main():
         sys.exit(1)
     log(f"Authenticated as Gitea user: {gitea_user}")
 
-    # 3. Get GitHub Repos
     log("Fetching GitHub repositories...")
     repos = get_github_repos(args.github_token)
     log(f"Found {len(repos)} repositories.")
@@ -201,26 +198,20 @@ def main():
         log("- Classic Token: Ensure 'repo' scope is checked.")
         log("- Fine-grained Token: Ensure 'All repositories' (or specific ones) are selected.")
     
-    # 4. Iterate
     for repo in repos:
         name = repo['name']
-        clone_url = repo['clone_url'] # https://github.com/user/repo.git
+        clone_url = repo['clone_url']
         
-        # Inject auth into clone URL
         auth_clone_url = inject_auth(clone_url, github_user, args.github_token)
         
-        # Construct Target URL
         target_repo_url = f"{gl_base}/{args.gitea_org}/{name}.git"
         
-        # Inject auth into target URL
         auth_target_url = inject_auth(target_repo_url, gitea_user, args.gitea_token)
         
         log(f"Processing {name}...")
         
-        # Ensure repo exists in Gitea
         ensure_gitea_repo(gl_base, args.gitea_token, args.gitea_org, name)
         
-        # Mirror
         mirror_repo(auth_clone_url, auth_target_url, name, args.temp_dir)
 
 if __name__ == "__main__":
