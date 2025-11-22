@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+import os
+import sys
+import json
+import subprocess
+import urllib.request
+import urllib.error
+import argparse
+
+# --- Configuration ---
+# These can be set via args or environment variables
+# GITHUB_TOKEN
+# GITEA_TOKEN
+# GITEA_URL (e.g., https://gitea.your-domain.com)
+# GITEA_ORG (The organization to mirror to)
+
+def log(msg):
+    print(f"[Bulk Mirror] {msg}")
+
+def make_request(url, headers, data=None, method='GET'):
+    if data:
+        data = json.dumps(data).encode('utf-8')
+    
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req) as response:
+            # Some endpoints might return 204 No Content
+            if response.status == 204:
+                return None, None
+            return json.loads(response.read().decode('utf-8')), response.headers
+    except urllib.error.HTTPError as e:
+        return None, e
+
+def get_github_repos(token, fetch_type='all'):
+    """
+    Fetches all repositories for the authenticated user.
+    Follows pagination.
+    """
+    repos = []
+    page = 1
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    
+    base_url = "https://api.github.com/user/repos"
+    
+    while True:
+        url = f"{base_url}?page={page}&per_page=100&type={fetch_type}"
+        log(f"Fetching GitHub repos page {page}...")
+        data, _ = make_request(url, headers)
+        
+        if not data:
+            break
+            
+        repos.extend(data)
+        if len(data) < 100:
+            break
+        page += 1
+        
+    return repos
+
+def ensure_gitea_repo(base_url, token, org_name, repo_name):
+    """
+    Creates the repository in Gitea if it doesn't exist.
+    Targeting an Organization.
+    """
+    headers = {
+        "Authorization": f"token {token}",
+        "Content-Type": "application/json"
+    }
+    
+    # API Endpoint for creating a repo in an organization
+    url = f"{base_url}/api/v1/orgs/{org_name}/repos"
+    
+    payload = {
+        "name": repo_name,
+        "private": True, # Defaulting to private for backups
+        "description": f"Mirror of {repo_name} from GitHub"
+    }
+    
+    data, err = make_request(url, headers, data=payload, method='POST')
+    
+    if err:
+        if err.code == 409:
+            # 409 Conflict means repository already exists
+            pass
+        elif err.code == 422:
+             # Sometimes 422 is returned for existing objects in some versions
+             pass
+        else:
+            log(f"Failed to create repository {repo_name} in {org_name}: {err}")
+            # We continue, because maybe it exists but API response was weird, 
+            # or we'll fail at push stage.
+            return False
+    else:
+        log(f"Created new Gitea repository: {org_name}/{repo_name}")
+        
+    return True
+
+def mirror_repo(source_url, target_url, repo_name, temp_dir):
+    repo_dir = os.path.join(temp_dir, repo_name + ".git")
+    
+    # Clean existing
+    if os.path.exists(repo_dir):
+        subprocess.run(["rm", "-rf", repo_dir])
+        
+    os.makedirs(temp_dir, exist_ok=True)
+    
+    log(f"[{repo_name}] Cloning from GitHub...")
+    # Clone mirror
+    cmd_clone = ["git", "clone", "--mirror", source_url, repo_dir]
+    res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        log(f"[{repo_name}] Clone failed: {res.stderr.decode()}")
+        return False
+
+    log(f"[{repo_name}] Pushing to Gitea...")
+    # Push mirror
+    cmd_push = ["git", "push", "--mirror", target_url]
+    res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if res.returncode != 0:
+        log(f"[{repo_name}] Push failed: {res.stderr.decode()}")
+        return False
+        
+    # Cleanup
+    subprocess.run(["rm", "-rf", repo_dir])
+    log(f"[{repo_name}] Success.")
+    return True
+
+def main():
+    parser = argparse.ArgumentParser(description="Bulk mirror GitHub repos to Gitea")
+    parser.add_argument("--github-token", required=True, help="GitHub Personal Access Token")
+    parser.add_argument("--gitea-token", required=True, help="Gitea Access Token")
+    parser.add_argument("--gitea-url", required=True, help="Gitea Instance URL (e.g. https://gitea.your-domain.com)")
+    parser.add_argument("--gitea-org", required=True, help="Target Gitea Organization")
+    parser.add_argument("--temp-dir", default="/tmp/git-mirror", help="Temporary directory for cloning")
+    
+    args = parser.parse_args()
+    
+    # 1. Get GitHub Repos
+    log("Fetching GitHub repositories...")
+    repos = get_github_repos(args.github_token)
+    log(f"Found {len(repos)} repositories.")
+    
+    # 2. Iterate
+    for repo in repos:
+        name = repo['name']
+        clone_url = repo['clone_url'] # https://github.com/user/repo.git
+        
+        # Inject auth into clone URL
+        auth_clone_url = clone_url.replace("https://", f"https://{args.github_token}@", 1)
+        
+        # Construct Target URL
+        # Target: https://token@gitea.com/org/repo.git
+        gl_base = args.gitea_url.rstrip("/")
+        
+        # Gitea supports token in username field or password field. 
+        # Simplest is https://<token>@domain/org/repo.git
+        target_repo_url = f"{gl_base}/{args.gitea_org}/{name}.git"
+        auth_target_url = target_repo_url.replace("https://", f"https://{args.gitea_token}@", 1)
+        
+        log(f"Processing {name}...")
+        
+        # Ensure repo exists in Gitea
+        ensure_gitea_repo(gl_base, args.gitea_token, args.gitea_org, name)
+        
+        # Mirror
+        mirror_repo(auth_clone_url, auth_target_url, name, args.temp_dir)
+
+if __name__ == "__main__":
+    main()
