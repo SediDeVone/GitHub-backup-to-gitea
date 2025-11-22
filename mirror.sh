@@ -17,7 +17,6 @@ fi
 REPO_NAME=$(basename "$SOURCE_URL")
 REPO_DIR="$WORK_DIR/$REPO_NAME"
 
-# Ensure working directory exists
 mkdir -p "$WORK_DIR"
 
 echo "Starting mirror process for $REPO_NAME..."
@@ -27,17 +26,14 @@ if [ -d "$REPO_DIR" ]; then
     rm -rf "$REPO_DIR"
 fi
 
-# 1. Clone the source repository as a mirror (bare repository)
 echo "Cloning from source..."
 git clone --mirror "$SOURCE_URL" "$REPO_DIR"
 
 cd "$REPO_DIR"
 
-# 2. Push to the target repository
 echo "Pushing to target..."
 git push --mirror "$TARGET_URL"
 
-# 3. Cleanup
 echo "Cleaning up..."
 cd ..
 rm -rf "$REPO_DIR"

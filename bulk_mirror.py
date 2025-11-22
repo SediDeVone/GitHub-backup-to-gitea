@@ -8,13 +8,6 @@ import urllib.error
 import urllib.parse
 import argparse
 
-# --- Configuration ---
-# These can be set via args or environment variables
-# GITHUB_TOKEN
-# GITEA_TOKEN
-# GITEA_URL (e.g., https://gitea.your-domain.com)
-# GITEA_ORG (The organization to mirror to)
-
 def log(msg):
     print(f"[Bulk Mirror] {msg}")
 
@@ -25,7 +18,6 @@ def make_request(url, headers, data=None, method='GET'):
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req) as response:
-            # Some endpoints might return 204 No Content
             if response.status == 204:
                 return None, None
             return json.loads(response.read().decode('utf-8')), None
@@ -42,7 +34,6 @@ def inject_auth(url, user, token):
     safe_user = urllib.parse.quote(user, safe='')
     safe_token = urllib.parse.quote(token, safe='')
     
-    # Extract host part (everything after optional @)
     host_part = parsed.netloc.split('@')[-1]
     
     new_netloc = f"{safe_user}:{safe_token}@{host_part}"
@@ -76,7 +67,6 @@ def get_gitea_user(base_url, token):
     if err:
         log(f"Error fetching Gitea user: {err}")
         return None
-    # Gitea API usually returns 'login' or 'username'
     return data.get('login') or data.get('username')
 
 def get_github_repos(token, fetch_type='all'):
@@ -122,12 +112,11 @@ def ensure_gitea_repo(base_url, token, org_name, repo_name):
         "Content-Type": "application/json"
     }
     
-    # API Endpoint for creating a repo in an organization
     url = f"{base_url}/api/v1/orgs/{org_name}/repos"
     
     payload = {
         "name": repo_name,
-        "private": True, # Defaulting to private for backups
+        "private": True,
         "description": f"Mirror of {repo_name} from GitHub"
     }
     
@@ -135,15 +124,11 @@ def ensure_gitea_repo(base_url, token, org_name, repo_name):
     
     if err:
         if err.code == 409:
-            # 409 Conflict means repository already exists
             pass
         elif err.code == 422:
-             # Sometimes 422 is returned for existing objects in some versions
              pass
         else:
             log(f"Failed to create repository {repo_name} in {org_name}: {err}")
-            # We continue, because maybe it exists but API response was weird, 
-            # or we'll fail at push stage.
             return False
     else:
         log(f"Created new Gitea repository: {org_name}/{repo_name}")
@@ -153,18 +138,15 @@ def ensure_gitea_repo(base_url, token, org_name, repo_name):
 def mirror_repo(source_url, target_url, repo_name, temp_dir):
     repo_dir = os.path.join(temp_dir, repo_name + ".git")
     
-    # Environment to disable interactive prompts
     git_env = os.environ.copy()
     git_env["GIT_TERMINAL_PROMPT"] = "0"
     
-    # Clean existing
     if os.path.exists(repo_dir):
         subprocess.run(["rm", "-rf", repo_dir])
         
     os.makedirs(temp_dir, exist_ok=True)
     
     log(f"[{repo_name}] Cloning from GitHub...")
-    # Clone mirror
     cmd_clone = ["git", "clone", "--mirror", source_url, repo_dir]
     res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
     if res.returncode != 0:
@@ -172,14 +154,12 @@ def mirror_repo(source_url, target_url, repo_name, temp_dir):
         return False
 
     log(f"[{repo_name}] Pushing to Gitea...")
-    # Push mirror
     cmd_push = ["git", "push", "--mirror", target_url]
     res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
     if res.returncode != 0:
         log(f"[{repo_name}] Push failed: {res.stderr.decode()}")
         return False
         
-    # Cleanup
     subprocess.run(["rm", "-rf", repo_dir])
     log(f"[{repo_name}] Success.")
     return True
