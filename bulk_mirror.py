@@ -31,6 +31,35 @@ def make_request(url, headers, data=None, method='GET'):
     except urllib.error.HTTPError as e:
         return None, e
 
+def get_github_user(token):
+    """
+    Fetches the authenticated GitHub username.
+    """
+    headers = {
+        "Authorization": f"token {token}",
+        "Accept": "application/vnd.github.v3+json"
+    }
+    data, err = make_request("https://api.github.com/user", headers)
+    if err:
+        log(f"Error fetching GitHub user: {err}")
+        return None
+    return data.get('login')
+
+def get_gitea_user(base_url, token):
+    """
+    Fetches the authenticated Gitea username.
+    """
+    headers = {
+        "Authorization": f"token {token}",
+        "Content-Type": "application/json"
+    }
+    data, err = make_request(f"{base_url}/api/v1/user", headers)
+    if err:
+        log(f"Error fetching Gitea user: {err}")
+        return None
+    # Gitea API usually returns 'login' or 'username'
+    return data.get('login') or data.get('username')
+
 def get_github_repos(token, fetch_type='all'):
     """
     Fetches all repositories for the authenticated user.
@@ -142,7 +171,24 @@ def main():
     
     args = parser.parse_args()
     
-    # 1. Get GitHub Repos
+    # 1. Get GitHub User
+    log("Authenticating with GitHub...")
+    github_user = get_github_user(args.github_token)
+    if not github_user:
+        log("Failed to authenticate with GitHub. Check your token.")
+        sys.exit(1)
+    log(f"Authenticated as GitHub user: {github_user}")
+
+    # 2. Get Gitea User
+    log("Authenticating with Gitea...")
+    gl_base = args.gitea_url.rstrip("/")
+    gitea_user = get_gitea_user(gl_base, args.gitea_token)
+    if not gitea_user:
+        log("Failed to authenticate with Gitea. Check your token and URL.")
+        sys.exit(1)
+    log(f"Authenticated as Gitea user: {gitea_user}")
+
+    # 3. Get GitHub Repos
     log("Fetching GitHub repositories...")
     repos = get_github_repos(args.github_token)
     log(f"Found {len(repos)} repositories.")
@@ -152,22 +198,18 @@ def main():
         log("- Classic Token: Ensure 'repo' scope is checked.")
         log("- Fine-grained Token: Ensure 'All repositories' (or specific ones) are selected.")
     
-    # 2. Iterate
+    # 4. Iterate
     for repo in repos:
         name = repo['name']
         clone_url = repo['clone_url'] # https://github.com/user/repo.git
         
-        # Inject auth into clone URL
-        auth_clone_url = clone_url.replace("https://", f"https://{args.github_token}@", 1)
+        # Inject auth into clone URL (https://user:token@github.com/...)
+        auth_clone_url = clone_url.replace("https://", f"https://{github_user}:{args.github_token}@", 1)
         
         # Construct Target URL
-        # Target: https://token@gitea.com/org/repo.git
-        gl_base = args.gitea_url.rstrip("/")
-        
-        # Gitea supports token in username field or password field. 
-        # Simplest is https://<token>@domain/org/repo.git
         target_repo_url = f"{gl_base}/{args.gitea_org}/{name}.git"
-        auth_target_url = target_repo_url.replace("https://", f"https://{args.gitea_token}@", 1)
+        # Inject auth into target URL (https://user:token@gitea...)
+        auth_target_url = target_repo_url.replace("https://", f"https://{gitea_user}:{args.gitea_token}@", 1)
         
         log(f"Processing {name}...")
         
