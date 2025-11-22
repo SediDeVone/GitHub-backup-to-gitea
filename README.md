@@ -62,4 +62,6 @@ The `mirror.sh` script is useful for single repository mirroring or custom workf
 
 *   `git` must be installed in the environment where the script runs (the n8n container usually has git installed, or you can install it via a custom Docker image).
 *   Network access to both GitHub and the self-hosted Gitea instance.
-# GitHub-backup-to-gitea
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
