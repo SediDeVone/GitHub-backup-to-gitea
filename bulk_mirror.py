@@ -32,6 +32,24 @@ def make_request(url, headers, data=None, method='GET'):
     except urllib.error.HTTPError as e:
         return None, e
 
+def inject_auth(url, user, token):
+    """
+    Injects username and token into the URL for HTTP/HTTPS authentication.
+    Handles both http:// and https:// schemes correctly.
+    """
+    parsed = urllib.parse.urlparse(url)
+    
+    safe_user = urllib.parse.quote(user, safe='')
+    safe_token = urllib.parse.quote(token, safe='')
+    
+    # Extract host part (everything after optional @)
+    host_part = parsed.netloc.split('@')[-1]
+    
+    new_netloc = f"{safe_user}:{safe_token}@{host_part}"
+    
+    new_parts = parsed._replace(netloc=new_netloc)
+    return urllib.parse.urlunparse(new_parts)
+
 def get_github_user(token):
     """
     Fetches the authenticated GitHub username.
@@ -208,17 +226,14 @@ def main():
         name = repo['name']
         clone_url = repo['clone_url'] # https://github.com/user/repo.git
         
-        # Inject auth into clone URL (https://user:token@github.com/...)
-        safe_gh_user = urllib.parse.quote(github_user, safe='')
-        safe_gh_token = urllib.parse.quote(args.github_token, safe='')
-        auth_clone_url = clone_url.replace("https://", f"https://{safe_gh_user}:{safe_gh_token}@", 1)
+        # Inject auth into clone URL
+        auth_clone_url = inject_auth(clone_url, github_user, args.github_token)
         
         # Construct Target URL
         target_repo_url = f"{gl_base}/{args.gitea_org}/{name}.git"
-        # Inject auth into target URL (https://user:token@gitea...)
-        safe_gitea_user = urllib.parse.quote(gitea_user, safe='')
-        safe_gitea_token = urllib.parse.quote(args.gitea_token, safe='')
-        auth_target_url = target_repo_url.replace("https://", f"https://{safe_gitea_user}:{safe_gitea_token}@", 1)
+        
+        # Inject auth into target URL
+        auth_target_url = inject_auth(target_repo_url, gitea_user, args.gitea_token)
         
         log(f"Processing {name}...")
         
