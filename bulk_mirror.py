@@ -48,8 +48,12 @@ def get_github_repos(token, fetch_type='all'):
     while True:
         url = f"{base_url}?page={page}&per_page=100&type={fetch_type}"
         log(f"Fetching GitHub repos page {page}...")
-        data, _ = make_request(url, headers)
+        data, err = make_request(url, headers)
         
+        if err:
+            log(f"Error fetching GitHub repositories: {err}")
+            sys.exit(1)
+
         if not data:
             break
             
@@ -142,6 +146,11 @@ def main():
     log("Fetching GitHub repositories...")
     repos = get_github_repos(args.github_token)
     log(f"Found {len(repos)} repositories.")
+    
+    if len(repos) == 0:
+        log("Warning: No repositories found. Please check your GitHub Token permissions.")
+        log("- Classic Token: Ensure 'repo' scope is checked.")
+        log("- Fine-grained Token: Ensure 'All repositories' (or specific ones) are selected.")
     
     # 2. Iterate
     for repo in repos:
