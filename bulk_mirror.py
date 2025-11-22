@@ -5,6 +5,7 @@ import json
 import subprocess
 import urllib.request
 import urllib.error
+import urllib.parse
 import argparse
 
 # --- Configuration ---
@@ -134,6 +135,10 @@ def ensure_gitea_repo(base_url, token, org_name, repo_name):
 def mirror_repo(source_url, target_url, repo_name, temp_dir):
     repo_dir = os.path.join(temp_dir, repo_name + ".git")
     
+    # Environment to disable interactive prompts
+    git_env = os.environ.copy()
+    git_env["GIT_TERMINAL_PROMPT"] = "0"
+    
     # Clean existing
     if os.path.exists(repo_dir):
         subprocess.run(["rm", "-rf", repo_dir])
@@ -143,7 +148,7 @@ def mirror_repo(source_url, target_url, repo_name, temp_dir):
     log(f"[{repo_name}] Cloning from GitHub...")
     # Clone mirror
     cmd_clone = ["git", "clone", "--mirror", source_url, repo_dir]
-    res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
     if res.returncode != 0:
         log(f"[{repo_name}] Clone failed: {res.stderr.decode()}")
         return False
@@ -151,7 +156,7 @@ def mirror_repo(source_url, target_url, repo_name, temp_dir):
     log(f"[{repo_name}] Pushing to Gitea...")
     # Push mirror
     cmd_push = ["git", "push", "--mirror", target_url]
-    res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
     if res.returncode != 0:
         log(f"[{repo_name}] Push failed: {res.stderr.decode()}")
         return False
@@ -204,12 +209,16 @@ def main():
         clone_url = repo['clone_url'] # https://github.com/user/repo.git
         
         # Inject auth into clone URL (https://user:token@github.com/...)
-        auth_clone_url = clone_url.replace("https://", f"https://{github_user}:{args.github_token}@", 1)
+        safe_gh_user = urllib.parse.quote(github_user, safe='')
+        safe_gh_token = urllib.parse.quote(args.github_token, safe='')
+        auth_clone_url = clone_url.replace("https://", f"https://{safe_gh_user}:{safe_gh_token}@", 1)
         
         # Construct Target URL
         target_repo_url = f"{gl_base}/{args.gitea_org}/{name}.git"
         # Inject auth into target URL (https://user:token@gitea...)
-        auth_target_url = target_repo_url.replace("https://", f"https://{gitea_user}:{args.gitea_token}@", 1)
+        safe_gitea_user = urllib.parse.quote(gitea_user, safe='')
+        safe_gitea_token = urllib.parse.quote(args.gitea_token, safe='')
+        auth_target_url = target_repo_url.replace("https://", f"https://{safe_gitea_user}:{safe_gitea_token}@", 1)
         
         log(f"Processing {name}...")
         
