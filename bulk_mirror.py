@@ -27,7 +27,7 @@ def make_request(url, headers, data=None, method='GET'):
             # Some endpoints might return 204 No Content
             if response.status == 204:
                 return None, None
-            return json.loads(response.read().decode('utf-8')), response.headers
+            return json.loads(response.read().decode('utf-8')), None
     except urllib.error.HTTPError as e:
         return None, e
 
