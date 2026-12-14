@@ -146,23 +146,41 @@ def mirror_repo(source_url, target_url, repo_name, temp_dir):
         
     os.makedirs(temp_dir, exist_ok=True)
     
-    log(f"[{repo_name}] Cloning from GitHub...")
-    cmd_clone = ["git", "clone", "--mirror", source_url, repo_dir]
-    res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
-    if res.returncode != 0:
-        log(f"[{repo_name}] Clone failed: {res.stderr.decode()}")
-        return False
+    try:
+        log(f"[{repo_name}] Cloning from GitHub...")
+        cmd_clone = ["git", "clone", "--bare", source_url, repo_dir]
+        res = subprocess.run(cmd_clone, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
+        if res.returncode != 0:
+            log(f"[{repo_name}] Clone failed: {res.stderr.decode()}")
+            return False
 
-    log(f"[{repo_name}] Pushing to Gitea...")
-    cmd_push = ["git", "push", "--mirror", target_url]
-    res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
-    if res.returncode != 0:
-        log(f"[{repo_name}] Push failed: {res.stderr.decode()}")
-        return False
-        
-    subprocess.run(["rm", "-rf", repo_dir])
-    log(f"[{repo_name}] Success.")
-    return True
+        refs_check = subprocess.run(
+            ["git", "for-each-ref", "refs/heads", "refs/tags"],
+            cwd=repo_dir,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=git_env,
+        )
+        if refs_check.returncode == 0 and not refs_check.stdout.strip():
+            log(f"[{repo_name}] Repository has no branches or tags; skipping push.")
+            return True
+
+        log(f"[{repo_name}] Pushing to Gitea...")
+        cmd_push = [
+            "git", "push", "--prune", target_url,
+            "+refs/heads/*:refs/heads/*",
+            "+refs/tags/*:refs/tags/*",
+        ]
+        res = subprocess.run(cmd_push, cwd=repo_dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=git_env)
+        if res.returncode != 0:
+            log(f"[{repo_name}] Push failed: {res.stderr.decode()}")
+            return False
+
+        log(f"[{repo_name}] Success.")
+        return True
+    finally:
+        if os.path.exists(repo_dir):
+            subprocess.run(["rm", "-rf", repo_dir])
 
 def main():
     parser = argparse.ArgumentParser(description="Bulk mirror GitHub repos to Gitea")

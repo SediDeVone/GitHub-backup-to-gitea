@@ -4,7 +4,7 @@ This project provides a solution to backup/mirror a GitHub repository to a self-
 
 ## Overview
 
-The core logic is encapsulated in `mirror.sh`, which performs a fresh `git clone --mirror` from the source and `git push --mirror` to the destination. This ensures that all branches, tags, and refs are perfectly synced.
+The core logic is encapsulated in `mirror.sh`, which performs a fresh `git clone --bare` from the source and `git push --prune` of all branches (`refs/heads/*`) and tags (`refs/tags/*`) to the destination. This ensures that all branches and tags are perfectly synced while avoiding GitHub's read-only `refs/pull/*` refs that Gitea rejects.
 
 ## Usage
 

@@ -27,12 +27,16 @@ if [ -d "$REPO_DIR" ]; then
 fi
 
 echo "Cloning from source..."
-git clone --mirror "$SOURCE_URL" "$REPO_DIR"
+git clone --bare "$SOURCE_URL" "$REPO_DIR"
 
 cd "$REPO_DIR"
 
-echo "Pushing to target..."
-git push --mirror "$TARGET_URL"
+if [ -z "$(git for-each-ref refs/heads refs/tags)" ]; then
+    echo "Repository has no branches or tags; skipping push."
+else
+    echo "Pushing to target..."
+    git push --prune "$TARGET_URL" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*'
+fi
 
 echo "Cleaning up..."
 cd ..
